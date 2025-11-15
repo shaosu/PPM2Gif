@@ -25,7 +25,7 @@ internal class GifCreator
                 MagickImage image = new MagickImage(imagePath);
 
                 // （可选）统一调整图片尺寸，例如调整为256x256
-                image.Resize(256, 256);
+                //image.Resize(256, 256);
 
                 // 设置帧延迟（例如，10/100秒，即0.1秒）
                 image.AnimationDelay = 10;
