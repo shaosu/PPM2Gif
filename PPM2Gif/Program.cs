@@ -4,11 +4,16 @@
     {
         static void Main(string[] args)
         {
-            PPMCreator ppm = new PPMCreator();
-            //ppm.CreatePPM();    
+            string outputGifPath = "output.gif";
+            if (args.Length > 0) outputGifPath = args[0];
+            int frameCount = 60;
+            PPMCreator ppm = new PPMCreator(512, 512, frameCount);
             GifCreator gif = new GifCreator();
-            gif.CreateGif();
-            Console.WriteLine("Hello, World!");
+            ppm.CreatePPM();
+            Console.WriteLine($"PPM Output OK:{frameCount}");
+            gif.CreateGif(frameCount, outputGifPath);
+            Console.WriteLine($"Output:{outputGifPath}");
+            Console.WriteLine("Done!");
         }
     }
 }

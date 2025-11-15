@@ -5,18 +5,15 @@ namespace PPM2Gif;
 internal class GifCreator
 {
 
-    public void CreateGif()
+    public void CreateGif(int count,string outputGifPath)
     {
         List<string> ppmImagePaths = new List<string>();
-        for (int i = 0; i < 60; i++)
+        for (int i = 0; i < count; i++)
         {
-            string fileName = $"output-{i:d2}.ppm";
+            string fileName = $"output-{i:d4}.ppm";
             ppmImagePaths.Add(fileName);
         }
 
-
-        // 设置输出GIF路径
-        string outputGifPath = "output.gif";
         using (MagickImageCollection collection = new MagickImageCollection())
         {
             foreach (string imagePath in ppmImagePaths)
