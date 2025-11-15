@@ -1,4 +1,8 @@
-﻿using System;
+﻿using SixLabors.ImageSharp;
+using SixLabors.ImageSharp.Advanced;
+using SixLabors.ImageSharp.ColorSpaces;
+using SixLabors.ImageSharp.PixelFormats;
+using System;
 using System.Collections.Generic;
 using System.Numerics;
 using System.Text;
@@ -34,12 +38,61 @@ namespace PPM2Gif
                     for (int x = 0; x < w; x++)
                     {
                         //GLSL_XorDev(fs, x, y, i);
-                        GLSL_MyXorDev2(fs, x, y, i);
+                        GLSL_My(fs, x, y, i);
                     }
                 }
                 fs.Flush();
                 fs.Close();
             }
+        }
+
+        public List<Image<HalfVector4>> CreatePngV4()
+        {
+            List<Image<HalfVector4>> Images = new List<Image<HalfVector4>>();
+            for (int i = 0; i < Count; i++)
+            {
+                Image<HalfVector4> image = new Image<HalfVector4>(W, H);
+                int w = W;
+                int h = H;
+                for (int y = 0; y < h; y++)
+                {
+                    List<byte> list = new List<byte>();
+                    for (int x = 0; x < w; x++)
+                    {
+                        HalfVector4 rgba = GLSL_MyPngV4(x, y, i);
+                        image[x, y] = rgba;
+                    }
+                }
+                Images.Add(image);
+            }
+            return Images;
+        }
+
+        public List<Image<Rgb24>> CreatePng(bool output)
+        {
+            List<Image<Rgb24>> Images = new List<Image<Rgb24>>();
+            for (int i = 0; i < Count; i++)
+            {
+                Image<Rgb24> image = new Image<Rgb24>(W, H);
+                int w = W;
+                int h = H;
+                for (int y = 0; y < h; y++)
+                {
+                    List<byte> list = new List<byte>();
+                    for (int x = 0; x < w; x++)
+                    {
+                        Rgb24 rgba = ToRgb24(GLSL_MyPng(x, y, i));
+                        image[x, y] = rgba;
+                    }
+                }
+                Images.Add(image);
+                if (output)
+                {
+                    string fileName = $"output-{i:d4}.png";
+                    image.SaveAsPng(fileName);
+                }
+            }
+            return Images;
         }
 
         public struct vec4
@@ -75,6 +128,16 @@ namespace PPM2Gif
             public byte[] rgb()
             {
                 return new byte[] { (byte)(x * 255), (byte)(y * 255), (byte)(z * 255) };
+            }
+
+            public byte[] rgba()
+            {
+                return new byte[] { (byte)(x * 255), (byte)(y * 255), (byte)(z * 255), (byte)(w * 255) };
+            }
+
+            public HalfVector4 rgbaVector4()
+            {
+                return new HalfVector4(x, y, z, w);
             }
 
 
@@ -165,6 +228,16 @@ namespace PPM2Gif
             return new vec4(MathF.Tanh(a.x), MathF.Tanh(a.y), MathF.Tanh(a.z), MathF.Tanh(a.w));
         }
 
+
+        public static Rgba32 ToRgba32(byte[] rgba)
+        {
+            return new Rgba32() { R = rgba[0], G = rgba[1], B = rgba[2], A = 255 };
+        }
+        public static Rgb24 ToRgb24(byte[] rgba)
+        {
+            return new Rgb24() { R = rgba[0], G = rgba[1], B = rgba[2] };
+        }
+
         public struct vec2
         {
             public static vec2 zero = new vec2(0, 0);
@@ -192,6 +265,12 @@ namespace PPM2Gif
                 this.x = x;
                 this.y = y;
             }
+            public vec2(int x, int y)
+            {
+                this.x = x;
+                this.y = y;
+            }
+
             public static vec2 operator +(vec2 a, vec2 b)
             {
                 return new vec2(a.x + b.x, a.y + b.y);
@@ -226,7 +305,7 @@ namespace PPM2Gif
 
 
         }
-        void GLSL_MyXorDev2(FileStream fs, int x, int y, int ii)
+        public virtual void GLSL_My(FileStream fs, int x, int y, int ii)
         {
             //vec2 p = (FC.xy * 2.- r) / r.y, l, v = p * (1.- (l += abs(.7 - dot(p, p)))) / .2;
             //for (float i; i++ < 8.; o += (sin(v.xyyx) + 1.) * abs(v.x - v.y) * .2)
@@ -242,16 +321,65 @@ namespace PPM2Gif
             vec2 l = vec2.zero;
             l += abs(0.7F - dot(p, p));
             vec2 v = p * (1.0F - l) / 0.2F;
-            float i_float = 0;
-            for (int i = 0; i < 8; i++)
+            for (int i = 0; ++i < 8;)
             {
-                i_float = i + 1;
-                v += cos(v.yx() * i_float + new vec2(0, i_float) + t) / i_float + 0.7F;
+                v += cos(v.yx() * i + new vec2(0, i) + t) / i + 0.7F;
                 o += (sin(v.xyyx()) + 1.0F) * abs(v.x - v.y) * 0.2F;
             }
             o = tanh(exp(p.y * new vec4(1, -1, -2, 0)) * exp(-4.0F * l.x) / o);
             byte[] rgb = o.rgb();
             fs.Write(rgb);
+        }
+
+        public virtual byte[] GLSL_MyPng(int x, int y, int ii)
+        {
+            //vec2 p = (FC.xy * 2.- r) / r.y, l, v = p * (1.- (l += abs(.7 - dot(p, p)))) / .2;
+            //for (float i; i++ < 8.; o += (sin(v.xyyx) + 1.) * abs(v.x - v.y) * .2)
+            //  v += cos(v.yx * i + vec2(0, i) + t) / i + .7;
+            //o = tanh(exp(p.y * vec4(1, -1, -2, 0)) * exp(-4.* l.x) / o);
+
+            vec2 FC = new vec2(x, y);// 当前像素坐标
+            vec2 r = new vec2(W, H); // w ,h
+            float t = ii / 60F;
+            vec4 o = vec4.zero;
+
+            vec2 p = (FC.xy() * 2.0F - r) / r.y;
+            vec2 l = vec2.zero;
+            l += abs(0.7F - dot(p, p));
+            vec2 v = p * (1.0F - l) / 0.2F;
+            for (int i = 0; ++i < 8;)
+            {
+                v += cos(v.yx() * i + new vec2(0, i) + t) / i + 0.7F;
+                o += (sin(v.xyyx()) + 1.0F) * abs(v.x - v.y) * 0.2F;
+            }
+            o = tanh(exp(p.y * new vec4(1, -1, -2, 0)) * exp(-4.0F * l.x) / o);
+            byte[] rgba = o.rgba();
+            return rgba;
+        }
+
+        public virtual HalfVector4 GLSL_MyPngV4(int x, int y, int ii)
+        {
+            //vec2 p = (FC.xy * 2.- r) / r.y, l, v = p * (1.- (l += abs(.7 - dot(p, p)))) / .2;
+            //for (float i; i++ < 8.; o += (sin(v.xyyx) + 1.) * abs(v.x - v.y) * .2)
+            //  v += cos(v.yx * i + vec2(0, i) + t) / i + .7;
+            //o = tanh(exp(p.y * vec4(1, -1, -2, 0)) * exp(-4.* l.x) / o);
+
+            vec2 FC = new vec2(x, y);// 当前像素坐标
+            vec2 r = new vec2(W, H); // w ,h
+            float t = ii / 60F;
+            vec4 o = vec4.zero;
+
+            vec2 p = (FC.xy() * 2.0F - r) / r.y;
+            vec2 l = vec2.zero;
+            l += abs(0.7F - dot(p, p));
+            vec2 v = p * (1.0F - l) / 0.2F;
+            for (int i = 0; ++i < 8;)
+            {
+                v += cos(v.yx() * i + new vec2(0, i) + t) / i + 0.7F;
+                o += (sin(v.xyyx()) + 1.0F) * abs(v.x - v.y) * 0.2F;
+            }
+            o = tanh(exp(p.y * new vec4(1, -1, -2, 0)) * exp(-4.0F * l.x) / o);
+            return o.rgbaVector4();
         }
 
         void GLSL_MyXorDev(FileStream fs, int x, int y, int ii)
