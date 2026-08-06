@@ -1,4 +1,4 @@
-﻿using ImageMagick;
+using ImageMagick;
 using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.Formats.Gif;
 using SixLabors.ImageSharp.PixelFormats;
@@ -9,12 +9,12 @@ namespace PPM2Gif;
 internal class GifCreator
 {
 
-    public void CreateGif(int count, string outputGifPath,string ext)
+    public void CreateGif(int count, string outputGifPath, string ext, string tempDir = "")
     {
         List<string> ppmImagePaths = new List<string>();
         for (int i = 0; i < count; i++)
         {
-            string fileName = $"output-{i:d4}.{ext}";
+            string fileName = Path.Combine(tempDir, $"output-{i:d4}.{ext}");
             ppmImagePaths.Add(fileName);
         }
 

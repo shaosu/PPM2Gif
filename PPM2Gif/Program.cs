@@ -1,56 +1,61 @@
-﻿using System.Diagnostics;
+namespace PPM2Gif;
 
-namespace PPM2Gif
+internal class Program
 {
-    internal class Program
+    static void Main(string[] args)
     {
-        static void Main(string[] args)
+        Options opt = Options.ParseArgs(args);
+        if (opt.PrintHelp)
         {
-            string outputGifPath = "output.gif";
-            int frameCount = 120;
-            int W = 512;
-            int H = 256;
-            if (args.Length > 0) outputGifPath = args[0];
-            if (args.Length > 1) int.TryParse(args[1], out frameCount);
-            if (args.Length > 3)
-            {
-                int.TryParse(args[2], out W);
-                int.TryParse(args[3], out H);
-            }
-            frameCount = Math.Clamp(frameCount, 10, 1024);
-            W = Math.Clamp(W, 128, 4096);
-            H = Math.Clamp(H, 128, 4096);
+            Options.ShowHelp();
+            return;
+        }
 
-            PPMCreator ppm = new PPMCreator(W, H, frameCount);
-            GifCreator gif = new GifCreator();
+        int frameCount = Math.Clamp(opt.Frames, 10, 1024);
+        int W = Math.Clamp(opt.Width, 128, 4096);
+        int H = Math.Clamp(opt.Height, 128, 4096);
 
-            //ppm.CreatePPM();
-            //Console.WriteLine($"PPM Output OK:{frameCount} W:{W} H:{H}");
+        string baseDir = AppContext.BaseDirectory;
+        string tempDir = Path.Combine(baseDir, "Temp");
+        string outputDir = Path.Combine(baseDir, "Output");
+        Directory.CreateDirectory(tempDir);
+        Directory.CreateDirectory(outputDir);
+
+        // 清理上次运行的临时帧，避免残留旧帧（尺寸/数量变化）混入输出
+        foreach (var f in Directory.EnumerateFiles(tempDir))
+            File.Delete(f);
+
+        Taiji4DCreator ppm = new Taiji4DCreator(W, H, frameCount);
+        ppm.TempDir = tempDir;
+        GifCreator gif = new GifCreator();
+
+        int pngCount = 0;
+        Helper.RunWithSpinner($"生成 PNG 帧 ({frameCount}张 {W}x{H})", () =>
+        {
             var imgs = ppm.CreatePng(true);
-            Console.WriteLine($"Png Output OK:{imgs.Count} W:{W} H:{H}");
+            pngCount = imgs.Count;
+        },
+        doneSuffix: () => $"OK:{pngCount}  Temp:{tempDir}");
 
-            //gif.CreateGifRgb24(10, outputGifPath, W, H);
-            //gif.CreateGif(frameCount, outputGifPath, "png");
-            // ffmpeg -framerate 25 -i output-%04d.png -c:v libx264 -pix_fmt yuv420p -y output.mp4
-            OutPutMP4("output003.mp4");
-            Console.WriteLine($"Output:{outputGifPath}");
-            Console.WriteLine("Done!");
-        }
+        bool makeGif = opt.Formats.Contains("gif");
+        bool makeMp4 = opt.Formats.Contains("mp4");
 
-        public static void OutPutMP4(string mp4)
+        if (makeGif)
         {
-            ProcessStartInfo startInfo = new ProcessStartInfo
-            {
-                FileName = "ffmpeg",
-                Arguments = $"-framerate 25 -i output-%04d.png -c:v libx264 -pix_fmt yuv420p -y {mp4}",
-                UseShellExecute = false,
-                CreateNoWindow = true
-            };
-            using (Process proc = Process.Start(startInfo))
-            {
-                proc.WaitForExit();
-            }
+            string gifPath = Helper.ResolveOutput(opt.OutputGif, outputDir);
+            Helper.RunWithSpinner($"合成 GIF  -> {Path.GetFileName(gifPath)}",
+                () => gif.CreateGif(frameCount, gifPath, "png", tempDir),
+                doneSuffix: () => $"{gifPath}");
         }
 
+        if (makeMp4)
+        {
+            string mp4Path = Helper.ResolveOutput(opt.OutputMp4, outputDir);
+            Helper.RunWithSpinner($"合成 MP4  -> {Path.GetFileName(mp4Path)} ({opt.Framerate}fps)",
+                () => Helper.OutPutMP4(mp4Path, opt.Framerate, "png", tempDir),
+                doneSuffix: () => $"{mp4Path}");
+        }
+
+        Helper.WriteGreenLine($"\n全部完成! {Helper.DoneMark}");
     }
 }
